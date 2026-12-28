@@ -170,3 +170,35 @@ func TestKeyRecoveryResultMessageDistinguishesReadAndBackup(t *testing.T) {
 		})
 	}
 }
+
+func TestStrictBackupReport(t *testing.T) {
+	cases := []struct {
+		name   string
+		report KeyRecoveryResultDTO
+		want   string
+	}{
+		{"incomplete dump", KeyRecoveryResultDTO{Outcome: "complete", TotalSectors: 16, ReadableSectors: 16, VerifiedKeySlots: 32}, "partial"},
+		{"unverified slots", KeyRecoveryResultDTO{Outcome: "complete", TotalSectors: 16, ReadableSectors: 16, VerifiedKeySlots: 27, DumpComplete: true}, "partial"},
+		{"unreadable sector", KeyRecoveryResultDTO{Outcome: "complete", TotalSectors: 16, ReadableSectors: 15, VerifiedKeySlots: 32, DumpComplete: true}, "partial"},
+		{"fully complete", KeyRecoveryResultDTO{Outcome: "complete", TotalSectors: 16, ReadableSectors: 16, VerifiedKeySlots: 32, DumpComplete: true}, "complete"},
+		{"existing failure", KeyRecoveryResultDTO{Outcome: "failed", Reason: "reader error"}, "failed"},
+		{"empty report", KeyRecoveryResultDTO{Outcome: "complete"}, "partial"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := strictBackupReport(tc.report)
+			if got.Outcome != tc.want || !got.StrictBackup {
+				t.Fatalf("report = %+v, want outcome %s with strict backup enabled", got, tc.want)
+			}
+			if got.DumpComplete != tc.report.DumpComplete || got.VerifiedKeySlots != tc.report.VerifiedKeySlots || got.ReadableSectors != tc.report.ReadableSectors {
+				t.Fatal("strict check must not alter measured results")
+			}
+			if got.Outcome == "partial" && got.Reason == "" {
+				t.Fatal("partial strict result must include a reason")
+			}
+			if tc.report.Outcome == "failed" && got.Reason != tc.report.Reason {
+				t.Fatal("original failure reason must be preserved")
+			}
+		})
+	}
+}

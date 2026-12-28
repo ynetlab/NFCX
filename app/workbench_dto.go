@@ -223,7 +223,8 @@ type KeyRecoveryStartRequestDTO struct {
 	DiscardDirty bool   `json:"discardDirty"`
 	// Mode selects the mfoc performance mode: "balanced" (default),
 	// "high_performance" or "x64".
-	Mode string `json:"mode,omitempty"`
+	Mode         string `json:"mode,omitempty"`
+	StrictBackup bool   `json:"strictBackup,omitempty"`
 }
 
 type KeyRecoveryStepDTO struct {
@@ -242,6 +243,7 @@ type KeyRecoveryResultDTO struct {
 	ReadableSectors     int                  `json:"readableSectors"`
 	TotalSectors        int                  `json:"totalSectors"`
 	DumpComplete        bool                 `json:"dumpComplete"`
+	StrictBackup        bool                 `json:"strictBackup"`
 	FailedStep          int                  `json:"failedStep,omitempty"`
 	FailedStage         string               `json:"failedStage,omitempty"`
 	Reason              string               `json:"reason,omitempty"`

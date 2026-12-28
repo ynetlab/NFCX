@@ -154,9 +154,9 @@ func TestKeyRecoveryTaskDTOCarriesFiveStepReportWithoutKeyMaterial(t *testing.T)
 
 func TestKeyRecoveryResultMessageDistinguishesReadAndBackup(t *testing.T) {
 	cases := []struct {
-		name string
+		name   string
 		report KeyRecoveryResultDTO
-		want string
+		want   string
 	}{
 		{"incomplete backup", KeyRecoveryResultDTO{Outcome: "complete", TotalSectors: 16, ReadableSectors: 16, VerifiedKeySlots: 27}, "备份不完整"},
 		{"complete backup, unverified slots", KeyRecoveryResultDTO{Outcome: "complete", TotalSectors: 16, ReadableSectors: 16, VerifiedKeySlots: 27, DumpComplete: true}, "并非全部密钥槽位均已独立验证"},

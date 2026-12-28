@@ -114,7 +114,13 @@ func keyRecoveryResultDTO(result workflow.KeyRecoveryResult, snapshot device.Sna
 func keyRecoveryResultMessage(result KeyRecoveryResultDTO) string {
 	switch result.Outcome {
 	case string(workflow.KeyRecoveryComplete):
-		return "密钥恢复完成：所有扇区均已通过实际读取验证"
+		if !result.DumpComplete {
+			return "所有扇区均已通过实际读取验证；备份不完整，不能视为全部密钥已恢复"
+		}
+		if result.VerifiedKeySlots < result.TotalSectors*2 {
+			return "所有扇区均可读取，备份完整；并非全部密钥槽位均已独立验证"
+		}
+		return "所有扇区均可读取，备份完整，全部密钥槽位已验证"
 	case string(workflow.KeyRecoveryPartial):
 		return "密钥恢复得到部分结果：有效密钥和可读数据已保留"
 	default:

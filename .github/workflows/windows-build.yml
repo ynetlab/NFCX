@@ -51,7 +51,8 @@ jobs:
           go install github.com/wailsapp/wails/v2/cmd/wails@v${env:WAILS_VERSION}
       - name: Set build timestamp
         shell: pwsh
-        run: "BUILD_DATE=$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))" >> $env:GITHUB_ENV
+        run: |
+          "BUILD_DATE=$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))" >> $env:GITHUB_ENV
       - name: Set package version
         shell: pwsh
         run: go run ./cmd/nfcx-release set-version -file wails.json -version $env:VERSION

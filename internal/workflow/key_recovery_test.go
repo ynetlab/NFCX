@@ -62,6 +62,7 @@ func TestKeyRecoverySkipsAttacksWhenCommonKeysCoverCard(t *testing.T) {
 		scanner: recoveryScannerStub{run: func(_ context.Context, _ KeyScanRequest, _ func(KeyScanProgress)) (KeyScanResult, error) {
 			for sector := 0; sector < mifare.Classic1KSectors; sector++ {
 				addRecoveryVerified(t, store, card, sector, nfc.KeyTypeA)
+				addRecoveryVerified(t, store, card, sector, nfc.KeyTypeB)
 			}
 			return KeyScanResult{Card: card}, nil
 		}},
@@ -78,7 +79,7 @@ func TestKeyRecoverySkipsAttacksWhenCommonKeysCoverCard(t *testing.T) {
 		}},
 	}
 	result, err := service.Run(context.Background(), KeyRecoveryRequest{Card: card, Device: nfc.DeviceInfo{ConnString: "pn532_uart:/dev/test"}, Authorized: true}, nil)
-	if err != nil || result.Outcome != KeyRecoveryComplete || result.ReadableSectors != mifare.Classic1KSectors {
+	if err != nil || result.Outcome != KeyRecoveryComplete || result.VerifiedKeySlots != 2*mifare.Classic1KSectors || result.ReadableSectors != mifare.Classic1KSectors {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 	if attackCalled {
@@ -143,6 +144,7 @@ func TestKeyRecoveryUsesDarksideThenNestedWhenScanFindsNoSeed(t *testing.T) {
 			emit(attack.AttackEvent{Engine: "mfcuk", State: attack.StateRunning, Message: "darkside progress"})
 			for sector := 0; sector < mifare.Classic1KSectors; sector++ {
 				addRecoveryVerified(t, store, card, sector, nfc.KeyTypeA)
+				addRecoveryVerified(t, store, card, sector, nfc.KeyTypeB)
 			}
 			return MFCUKPipelineResult{Verified: 1}, nil
 		}},
@@ -155,7 +157,7 @@ func TestKeyRecoveryUsesDarksideThenNestedWhenScanFindsNoSeed(t *testing.T) {
 		}},
 	}
 	result, err := service.Run(context.Background(), KeyRecoveryRequest{Card: card, Device: nfc.DeviceInfo{ConnString: "pn532_uart:/dev/test"}, Authorized: true}, nil)
-	if err != nil || result.Outcome != KeyRecoveryComplete || !mfcukCalled || directMFoCCalled {
+	if err != nil || result.Outcome != KeyRecoveryComplete || result.VerifiedKeySlots != 2*mifare.Classic1KSectors || !mfcukCalled || directMFoCCalled {
 		t.Fatalf("result=%+v err=%v mfcuk=%v directMFoC=%v", result, err, mfcukCalled, directMFoCCalled)
 	}
 	if result.Steps[1].Status != KeyRecoveryCompleted || result.Steps[2].Status != KeyRecoveryCompleted {
@@ -266,6 +268,9 @@ func TestKeyRecoveryUsesHardnestedAfterNestedFailure(t *testing.T) {
 			for sector := 1; sector < mifare.Classic1KSectors; sector++ {
 				addRecoveryVerified(t, store, card, sector, nfc.KeyTypeA)
 			}
+			for sector := 0; sector < mifare.Classic1KSectors; sector++ {
+				addRecoveryVerified(t, store, card, sector, nfc.KeyTypeB)
+			}
 			return HardnestedResult{}, nil
 		}},
 		reader: recoveryReaderStub{run: func(context.Context, DumpRequest) (DumpResult, error) {
@@ -273,7 +278,7 @@ func TestKeyRecoveryUsesHardnestedAfterNestedFailure(t *testing.T) {
 		}},
 	}
 	result, err := service.Run(context.Background(), KeyRecoveryRequest{Card: card, Device: nfc.DeviceInfo{ConnString: "pn532_uart:/dev/test"}, Authorized: true}, nil)
-	if err != nil || result.Outcome != KeyRecoveryComplete || !hardnestedCalled || !result.HardnestedAvailable {
+	if err != nil || result.Outcome != KeyRecoveryComplete || result.VerifiedKeySlots != 2*mifare.Classic1KSectors || !hardnestedCalled || !result.HardnestedAvailable {
 		t.Fatalf("result=%+v err=%v hardnestedCalled=%v", result, err, hardnestedCalled)
 	}
 	if result.Steps[2].Status != KeyRecoveryFailed || result.Steps[3].Status != KeyRecoveryCompleted || result.FailedStep != 0 {

@@ -168,7 +168,9 @@ func (s *KeyRecoveryService) Run(ctx context.Context, request KeyRecoveryRequest
 	if err != nil {
 		return failKeyRecovery(result, 1, KeyRecoveryCommonKeys, errors.New("仅支持 MIFARE Classic 1K/4K"))
 	}
-	result.TotalSectors, _ = layout.SectorCount()
+	sectors, _ := layout.SectorCount()
+	result.TotalSectors = sectors
+	totalSlots := sectors * 2
 	emitter := keyRecoveryEmitter(emit)
 
 	updateRecoveryStep(&result, emitter, 1, KeyRecoveryRunning, 0, false, "第 1/5 步：扫描历史记录、用户字典和常见密钥")
@@ -240,7 +242,7 @@ func (s *KeyRecoveryService) Run(ctx context.Context, request KeyRecoveryRequest
 		}
 	} else {
 		updateRecoveryStep(&result, emitter, 2, KeyRecoverySkipped, 40, false, "第 2/5 步跳过：已经有通过验证的种子密钥")
-		if result.CoveredSectors == result.TotalSectors {
+		if result.VerifiedKeySlots >= totalSlots {
 			updateRecoveryStep(&result, emitter, 3, KeyRecoverySkipped, 60, false, "第 3/5 步跳过：每个扇区都已有可验证密钥")
 		} else if s.mfoc == nil || !device.CapabilitiesFor(request.Device).Nested {
 			nestedErr = errors.New("当前读卡器未启用 Nested 或 MFOC 不可用")
@@ -273,7 +275,7 @@ func (s *KeyRecoveryService) Run(ctx context.Context, request KeyRecoveryRequest
 	}
 
 	refreshRecoveryCoverage(&result, s.keys, layout)
-	if result.CoveredSectors == result.TotalSectors {
+	if result.VerifiedKeySlots >= totalSlots {
 		updateRecoveryStep(&result, emitter, 4, KeyRecoverySkipped, 80, false, "第 4/5 步跳过：当前密钥覆盖已足够，无需 Hardnested")
 	} else if s.hardnested == nil || !device.CapabilitiesFor(request.Device).Hardnested {
 		message := "第 4/5 步不可用：当前读卡器未启用 Hardnested"
@@ -334,14 +336,14 @@ func (s *KeyRecoveryService) Run(ctx context.Context, request KeyRecoveryRequest
 		return failAndEmitKeyRecovery(result, emitter, 5, KeyRecoveryReadiness, errors.New("没有扇区通过实际读取验证"))
 	}
 	updateRecoveryStep(&result, emitter, 5, KeyRecoveryCompleted, 100, false, fmt.Sprintf("第 5/5 步完成：实际可读 %d/%d 个扇区", result.ReadableSectors, result.TotalSectors))
-	if result.ReadableSectors == result.TotalSectors {
+	if result.ReadableSectors == result.TotalSectors && result.DumpComplete && result.VerifiedKeySlots == totalSlots {
 		result.Outcome = KeyRecoveryComplete
 		result.FailedStep, result.FailedStage, result.Reason = 0, "", ""
 	} else {
 		result.Outcome = KeyRecoveryPartial
 		if result.Reason == "" {
 			result.FailedStep, result.FailedStage = 5, KeyRecoveryReadiness
-			result.Reason = fmt.Sprintf("仍有 %d 个扇区无法读取", result.TotalSectors-result.ReadableSectors)
+			result.Reason = fmt.Sprintf("备份校验未全部通过：可读扇区 %d/%d，已验证密钥槽位 %d/%d，Dump 完整：%t", result.ReadableSectors, result.TotalSectors, result.VerifiedKeySlots, totalSlots, result.DumpComplete)
 		}
 	}
 	return result, nil

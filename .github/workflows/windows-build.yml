@@ -1,0 +1,107 @@
+name: Windows x64 build (unsigned)
+
+on:
+  push:
+    branches:
+      - fix/recovery-status
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERSION: 0.1.0-dev
+  COMMIT: ${{ github.sha }}
+  NODE_VERSION: 24.8.0
+  WAILS_VERSION: 2.17.1
+
+jobs:
+  windows-amd64:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          # setup-go and go install add Go/Wails to the Windows runner PATH.
+          # The MSYS2 default (minimal) filters those entries, so Go-backed
+          # Makefile targets cannot resolve either executable.
+          path-type: inherit
+          update: false
+          install: >-
+            autoconf automake diffutils file findutils libtool make patch pkgconf sed tar
+            mingw-w64-x86_64-cmake mingw-w64-x86_64-gcc mingw-w64-x86_64-xz
+      - name: Install frontend and Wails
+        shell: pwsh
+        run: |
+          npm ci --prefix frontend
+          go install github.com/wailsapp/wails/v2/cmd/wails@v${env:WAILS_VERSION}
+      - name: Set build timestamp
+        shell: pwsh
+        run: |
+          "BUILD_DATE=$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'))" >> $env:GITHUB_ENV
+      - name: Set package version
+        shell: pwsh
+        run: go run ./cmd/nfcx-release set-version -file wails.json -version $env:VERSION
+      - name: Restore pinned native runtime cache
+        id: native-runtime
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            .cache/toolchain
+            build/toolchain/windows-amd64
+            runtime/windows-amd64
+          key: nfcx-native-v1-windows-amd64-${{ hashFiles('scripts/toolchain/**', 'third_party/libnfc/**', 'third_party/mfoc/**', 'third_party/mfcuk/**', 'third_party/mfoc-hardnested/**') }}
+      - name: Build pinned native runtime
+        if: steps.native-runtime.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          make libnfc-build libnfc-verify libnfc-smoke
+          make mfoc-build mfcuk-build hardnested-build
+      - name: Save pinned native runtime cache
+        if: steps.native-runtime.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            .cache/toolchain
+            build/toolchain/windows-amd64
+            runtime/windows-amd64
+          key: ${{ steps.native-runtime.outputs.cache-primary-key }}
+      - name: Verify cached native runtime
+        if: steps.native-runtime.outputs.cache-hit == 'true'
+        shell: msys2 {0}
+        run: make libnfc-verify libnfc-smoke mfoc-verify mfcuk-verify hardnested-verify
+      - name: Test native build and packages
+        shell: msys2 {0}
+        run: make libnfc-binding-test
+      - name: Build and stage application
+        shell: msys2 {0}
+        run: make build VERSION="$VERSION" COMMIT="$COMMIT" BUILD_DATE="$BUILD_DATE" DIRTY=false
+      - name: Build updater before sealing manifest
+        shell: pwsh
+        run: go build -trimpath -o "build/bin/NFCX-windows-amd64/NFCX Updater.exe" ./cmd/nfcx-updater
+      - name: Generate and verify local runtime manifest
+        shell: msys2 {0}
+        run: make release-manifest VERSION="$VERSION" COMMIT="$COMMIT"
+      - name: Package unsigned Windows ZIP
+        shell: pwsh
+        run: scripts/release/package-windows.ps1 -Version $env:VERSION -Unsigned
+      - uses: actions/upload-artifact@v7
+        with:
+          name: NFCX-windows-x64-unsigned
+          path: dist/NFCX-${{ env.VERSION }}-windows-amd64-unsigned.zip
+          if-no-files-found: error
+          retention-days: 14

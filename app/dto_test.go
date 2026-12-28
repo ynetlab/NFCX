@@ -151,3 +151,22 @@ func TestKeyRecoveryTaskDTOCarriesFiveStepReportWithoutKeyMaterial(t *testing.T)
 		t.Fatalf("key recovery report leaked key material: %s", encoded)
 	}
 }
+
+func TestKeyRecoveryResultMessageDistinguishesReadAndBackup(t *testing.T) {
+	cases := []struct {
+		name string
+		report KeyRecoveryResultDTO
+		want string
+	}{
+		{"incomplete backup", KeyRecoveryResultDTO{Outcome: "complete", TotalSectors: 16, ReadableSectors: 16, VerifiedKeySlots: 27}, "备份不完整"},
+		{"complete backup, unverified slots", KeyRecoveryResultDTO{Outcome: "complete", TotalSectors: 16, ReadableSectors: 16, VerifiedKeySlots: 27, DumpComplete: true}, "并非全部密钥槽位均已独立验证"},
+		{"complete backup and verified slots", KeyRecoveryResultDTO{Outcome: "complete", TotalSectors: 16, ReadableSectors: 16, VerifiedKeySlots: 32, DumpComplete: true}, "全部密钥槽位已验证"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := keyRecoveryResultMessage(tc.report); !strings.Contains(got, tc.want) {
+				t.Errorf("message = %q, want substring %q", got, tc.want)
+			}
+		})
+	}
+}
